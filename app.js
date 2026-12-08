@@ -153,28 +153,46 @@
   }
   function todayStart() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
 
-  /* Returns { week, daysToGo } or null when neither a due date nor a
-     known week has been entered. Known weeks advance with time: the
-     week the user entered is anchored to the day they entered it. */
+  /* Calendar-day arithmetic. Day counts are computed from the
+     year/month/day components via Date.UTC, which has no daylight
+     saving — a span crossing a DST change still returns exact
+     calendar days. (Raw millisecond differences on local Dates do
+     not: a spring-forward day has only 23 local hours, so ms-based
+     floor/round math drifts by a day around the boundary.) */
+  function dayNumber(d) { return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000; }
+  function calDays(from, to) { return dayNumber(to) - dayNumber(from); }
+  function addDays(d, n) {
+    var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    x.setDate(x.getDate() + n);
+    return x;
+  }
+
+  /* Returns { week, daysToGo, approx } or null when neither a due
+     date nor a known week has been entered.
+
+     Completed-weeks convention (the one trackers and midwives use),
+     applied CONSISTENTLY in both entry modes: at 20w0d–20w6d you are
+     "20 weeks pregnant" — week 20 — and a due date exactly 140 days
+     away means exactly 140 days to go. A known week N is treated as
+     exactly N weeks 0 days on the day it was entered, so on that day
+     days to go = (40 - N) * 7, and the implied due date advances from
+     there — both modes run through the same statusFromDue() below.
+     The known-week countdown is labelled approximate in the UI: the
+     user may be partway through the week they entered. */
   function currentStatus() {
     var due = parseDay(data.settings.dueDate);
-    if (due) {
-      var daysToGo = Math.round((due - todayStart()) / 86400000);
-      /* Completed-weeks convention (the one trackers and midwives use):
-         at 20w0d-20w6d you are "20 weeks pregnant" — week 20. */
-      var week = Math.floor((280 - daysToGo) / 7);
-      return { week: Math.max(1, Math.min(42, week)), daysToGo: daysToGo };
-    }
+    if (due) return statusFromDue(due, false);
     var kw = parseInt(data.settings.knownWeek, 10);
     var set = parseDay(data.settings.knownWeekSet);
     if (kw >= 1 && kw <= 42 && set) {
-      var elapsed = Math.floor((todayStart() - set) / 604800000);
-      var w = Math.max(1, Math.min(42, kw + elapsed));
-      var conception = new Date(set); conception.setDate(conception.getDate() - (kw - 1) * 7);
-      var dueGuess = new Date(conception); dueGuess.setDate(dueGuess.getDate() + 280);
-      return { week: w, daysToGo: Math.round((dueGuess - todayStart()) / 86400000) };
+      return statusFromDue(addDays(set, (40 - kw) * 7), true);
     }
     return null;
+  }
+  function statusFromDue(due, approx) {
+    var daysToGo = calDays(todayStart(), due);
+    var week = Math.floor((280 - daysToGo) / 7);
+    return { week: Math.max(1, Math.min(42, week)), daysToGo: daysToGo, approx: !!approx };
   }
 
   function trimesterOf(week) {
@@ -210,10 +228,13 @@
     var pct = Math.max(0, Math.min(100, Math.round((st.week - 1) / 40 * 100)));
     var out = '<div class="big-week"><div class="wk-num"><small>You are in</small>Week ' + st.week + '</div>' +
       '<p class="wk-sub">' + esc(trimesterOf(st.week)) +
-      (st.daysToGo >= 0 ? ' &middot; ' + st.daysToGo + (st.daysToGo === 1 ? ' day' : ' days') + ' to go' : ' &middot; due date passed — any day now') +
+      (st.daysToGo >= 0 ? ' &middot; ' + (st.approx ? 'about ' : '') + st.daysToGo + (st.daysToGo === 1 ? ' day' : ' days') + ' to go' : ' &middot; due date passed — any day now') +
       '</p></div>';
     out += '<div class="progress"><div style="width:' + pct + '%"></div></div>' +
       '<p class="progress-cap">' + pct + '% of the way through 40 weeks</p>';
+    if (st.approx) {
+      out += '<p class="progress-cap">Approximate — counted from the start of the week you entered. A due date gives an exact day count.</p>';
+    }
     out += weekDetailHTML(Math.min(40, st.week), false);
     box.innerHTML = out;
   }
@@ -567,7 +588,7 @@
     if (st) {
       var w = WEEKS[Math.min(40, st.week)];
       var inner = '<p class="bigline">Week ' + st.week + ' of 40 &middot; ' + esc(trimesterOf(st.week)) +
-        (st.daysToGo >= 0 ? ' &middot; ' + st.daysToGo + ' days to go' : '') + '</p>';
+        (st.daysToGo >= 0 ? ' &middot; ' + (st.approx ? 'about ' : '') + st.daysToGo + ' days to go' + (st.approx ? ' (approximate)' : '') : '') + '</p>';
       inner += kv('Baby\u2019s size', 'About ' + w.size.toLowerCase());
       inner += kv('Baby', w.baby);
       inner += kv('For you', w.mom);

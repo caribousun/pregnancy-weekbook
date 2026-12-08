@@ -362,6 +362,23 @@ button:active { transform: scale(0.985); }
 .privacy strong { display: block; margin-bottom: 2px; }
 .privacy p { margin: 0; }
 
+.safety {
+  background: var(--warn-soft);
+  border: 1.5px solid var(--warn);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  font-size: 0.96rem;
+  color: #6d2013;
+  margin: 20px 0 4px;
+  display: flex; gap: 12px; align-items: flex-start;
+}
+.safety svg { flex: 0 0 auto; width: 26px; height: 26px; margin-top: 2px; color: var(--warn); }
+.safety strong { display: block; margin-bottom: 2px; color: #8f2f20; }
+.safety p { margin: 0 0 6px; }
+.safety p:last-child { margin-bottom: 0; }
+.safety ul { margin: 0 0 6px; padding-left: 20px; }
+.safety li { margin: 2px 0; }
+
 footer.app-footer { text-align: center; color: var(--ink-soft); font-size: 0.88rem; padding: 0 16px 34px; }
 footer.app-footer .heart { color: var(--rose); }
 
