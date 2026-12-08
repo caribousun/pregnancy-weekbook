@@ -515,9 +515,19 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
-  /* ---------- backup / restore ---------- */
+  /* ---------- backup / restore ----------
+     Envelope format: { app, version, exported, data }.
+     Restore is VALIDATE-FIRST (Albert's cross-app QA rule): the file
+     must parse, belong to THIS product, carry a supported format
+     version, and hold a complete, correctly typed record BEFORE the
+     replace confirmation is even offered. Every rejection leaves the
+     current record completely untouched. */
+  var BACKUP_PRODUCT = 'pregnancy-weekbook';
+  var BACKUP_VERSION = 1;
+  var PRODUCT_NAMES = { 'pregnancy-weekbook': 'Pregnancy Weekbook', 'caregiver-handoff': 'Caregiver Handoff' };
+
   document.getElementById('btn-backup').addEventListener('click', function () {
-    var payload = { app: 'pregnancy-weekbook', version: 1, exported: new Date().toISOString(), data: data };
+    var payload = { app: BACKUP_PRODUCT, version: BACKUP_VERSION, exported: new Date().toISOString(), data: data };
     var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -529,6 +539,63 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
   });
 
+  function isPlainObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+
+  /* The record is complete only if every data group is present and
+     every value is correctly typed: scalar fields are strings, the
+     checks map holds booleans, lists are arrays of fully typed rows. */
+  function validateRecordShape(d) {
+    if (!isPlainObj(d)) return false;
+    if (!isPlainObj(d.settings)) return false;
+    if (['dueDate', 'knownWeek', 'knownWeekSet'].some(function (k) { return typeof d.settings[k] !== 'string'; })) return false;
+    if (!isPlainObj(d.checks)) return false;
+    if (Object.keys(d.checks).some(function (k) { return typeof d.checks[k] !== 'boolean'; })) return false;
+    if (!isPlainObj(d.customChecks)) return false;
+    var groupsOk = ['t1', 't2', 't3'].every(function (g) {
+      var arr = d.customChecks[g];
+      return Array.isArray(arr) && arr.every(function (it) {
+        return isPlainObj(it) && typeof it.id === 'string' && typeof it.text === 'string';
+      });
+    });
+    if (!groupsOk) return false;
+    if (!isPlainObj(d.notes)) return false;
+    if (typeof d.notes.questions !== 'string' || typeof d.notes.personal !== 'string') return false;
+    if (!Array.isArray(d.appointments)) return false;
+    return d.appointments.every(function (row) {
+      return isPlainObj(row) && ['when', 'what', 'where', 'notes'].every(function (k) { return typeof row[k] === 'string'; });
+    });
+  }
+
+  /* Returns { ok: true, data, exported } or { ok: false, message }.
+     Checks run in order: envelope, product, version, date, record. */
+  function validateBackup(parsed) {
+    function fail(message) { return { ok: false, message: message }; }
+    if (!isPlainObj(parsed) || typeof parsed.app !== 'string' || !parsed.app) {
+      return fail('That file does not look like a Pregnancy Weekbook backup. Nothing was changed.');
+    }
+    if (parsed.app !== BACKUP_PRODUCT) {
+      var whose = PRODUCT_NAMES[parsed.app];
+      return fail(whose
+        ? 'That backup belongs to ' + whose + ', a different app, so it cannot be restored here. Nothing was changed.'
+        : 'That backup belongs to a different app, so it cannot be restored here. Nothing was changed.');
+    }
+    if (typeof parsed.version !== 'number' || !isFinite(parsed.version)) {
+      return fail('That backup is missing its format version, so it cannot be checked safely. Nothing was changed.');
+    }
+    if (parsed.version !== BACKUP_VERSION) {
+      return fail(parsed.version > BACKUP_VERSION
+        ? 'That backup was made with backup format ' + parsed.version + ', which is newer than this app understands (format ' + BACKUP_VERSION + '). Update the app and try again. Nothing was changed.'
+        : 'That backup uses backup format ' + parsed.version + ', which this app does not support (format ' + BACKUP_VERSION + '). Nothing was changed.');
+    }
+    if (typeof parsed.exported !== 'string' || isNaN(new Date(parsed.exported).getTime())) {
+      return fail('That backup is missing its export date, so it cannot be checked safely. Nothing was changed.');
+    }
+    if (!isPlainObj(parsed.data) || !validateRecordShape(parsed.data)) {
+      return fail('That backup is incomplete or damaged — part of the record is missing or in the wrong form. Nothing was changed.');
+    }
+    return { ok: true, data: parsed.data, exported: parsed.exported };
+  }
+
   var fileInput = document.getElementById('file-restore');
   document.getElementById('btn-restore').addEventListener('click', function () { fileInput.click(); });
   fileInput.addEventListener('change', function () {
@@ -537,19 +604,19 @@
     if (!file) return;
     file.text().then(function (text) {
       var parsed;
-      try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
-      var candidate = parsed && parsed.data ? parsed.data : parsed;
-      if (!candidate || typeof candidate !== 'object' || typeof candidate.settings !== 'object' || candidate.settings === null) {
-        window.alert('That file does not look like a Pregnancy Weekbook backup. Nothing was changed.');
+      try { parsed = JSON.parse(text); } catch (e) {
+        window.alert('That file could not be read as a backup — it may be damaged or in the wrong format. Nothing was changed.');
         return;
       }
-      var when = 'an unknown date';
-      if (parsed.exported) {
-        var d = new Date(parsed.exported);
-        if (!isNaN(d.getTime())) when = d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+      var verdict = validateBackup(parsed);
+      if (!verdict.ok) {
+        window.alert(verdict.message);
+        return;
       }
+      /* Validation passed — only now may replacement be offered. */
+      var when = new Date(verdict.exported).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
       if (!window.confirm('Restore the backup from ' + when + '? This replaces EVERYTHING currently in the app — the record you have now will be gone.')) return;
-      data = normalize(candidate);
+      data = normalize(verdict.data);
       viewWeek = null;
       renderAll();
       save();
