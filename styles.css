@@ -69,7 +69,7 @@ header.app-header h1 {
   letter-spacing: 0.2px;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
-header.app-header p { margin: 0 auto; max-width: 30em; opacity: 0.94; font-size: 1.02rem; }
+header.app-header p { margin: 0 auto; max-width: 30em; opacity: 1; font-size: 1.02rem; }
 header.app-header .rule {
   width: 76px; height: 3px; border-radius: 3px;
   background: var(--gold); margin: 14px auto 0; opacity: 0.95;
@@ -212,7 +212,16 @@ input:focus, textarea:focus, select:focus {
 
 /* ---------- Week browse nav ---------- */
 .week-nav { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 6px; }
-.week-pick { flex: 1; }
+.week-pick { flex: 1; min-width: 0; }
+.week-nav .btn-step { flex: 0 0 auto; }
+/* Phone: the picker gets its own full-width row so its closed-state
+   label always renders in full ("Week 40", never clipped to "Week 4");
+   Prev/Next share the row beneath it. */
+@media (max-width: 560px) {
+  .week-nav { flex-wrap: wrap; }
+  .week-pick { flex: 1 1 100%; order: -1; }
+  .week-nav .btn-step { flex: 1 1 0; }
+}
 .week-pick > span { display: block; font-weight: 650; margin-bottom: 6px; font-size: 0.97rem; color: #46333a; }
 .btn-step {
   background: linear-gradient(180deg, #f3dbe0, var(--rose-soft));
@@ -229,6 +238,12 @@ input:focus, textarea:focus, select:focus {
   display: flex; align-items: baseline; gap: 10px;
 }
 .check-group h3 .count { font-size: 0.82rem; color: var(--ink-soft); font-weight: 600; }
+/* Phone: the count drops to its own line under the group title
+   instead of wrapping mid-phrase beside it. */
+@media (max-width: 560px) {
+  .check-group h3 { flex-wrap: wrap; row-gap: 0; }
+  .check-group h3 .count { flex-basis: 100%; }
+}
 .check-item {
   display: flex; gap: 11px; align-items: flex-start;
   padding: 9px 10px; border-radius: 12px; cursor: pointer;
@@ -335,6 +350,17 @@ button:active { transform: scale(0.985); }
   border: 1.5px solid var(--warn); font-weight: 650; width: 100%;
 }
 .btn-danger-ghost:hover { background: var(--warn-soft); }
+/* Destructive action, deliberately demoted: a small text-style
+   danger link, well separated from the real buttons above it, so
+   the last big tappable target on the page is never the wipe. */
+.btn-clear-link {
+  justify-self: center;
+  background: none; border: none;
+  min-height: 0; padding: 6px 12px; margin-top: 10px;
+  color: var(--warn); font-size: 0.92rem; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.btn-clear-link:hover { background: var(--warn-soft); }
 
 .actions { display: grid; gap: 12px; margin: 24px 0 8px; }
 .actions .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -388,15 +414,38 @@ footer.app-footer .heart { color: var(--rose); }
   padding: 12px 14px; margin-top: 12px; font-size: 0.95rem;
 }
 
-/* ---------- Desktop ---------- */
+/* ---------- Desktop: designed two-column layout (same pattern as
+   the fixed Caregiver Handoff desktop view — 1140px canvas, cards
+   flow two-up, reading order preserved) ---------- */
 @media (min-width: 1100px) {
-  main { max-width: 900px; padding: 28px 24px 52px; }
+  main {
+    max-width: 1140px; padding: 28px 24px 52px;
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 22px; align-items: start;
+  }
   body {
     background:
       radial-gradient(900px 500px at 12% 0%, rgba(184, 80, 108, 0.10), rgba(184, 80, 108, 0) 65%),
       radial-gradient(900px 500px at 88% 30%, rgba(217, 164, 91, 0.07), rgba(217, 164, 91, 0) 65%),
       var(--cream);
   }
+  main > section.card { margin-bottom: 0; }
+  /* Full-width rows: the reading pieces and the closing blocks.
+     Appointments and My Notes pair up two-up between them. */
+  #sec-home, .safety, #sec-weeks, #sec-checklists { grid-column: 1 / -1; }
+  .safety { margin: 0; }
+  .actions, .save-warning, .saved-note, .privacy {
+    grid-column: 1 / -1;
+    max-width: 780px; width: 100%;
+    margin-left: auto; margin-right: auto;
+  }
+  .actions { margin-top: 2px; margin-bottom: 0; }
+  .save-warning { margin-top: 0; }
+  .saved-note { margin-top: 0; }
+  .privacy { margin-top: 0; }
+  /* The three trimester groups spread side by side inside their card. */
+  #checklists { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 22px; align-items: start; }
+  .check-group { margin-bottom: 6px; }
   .jump-nav { justify-content: center; }
 }
 
@@ -446,6 +495,11 @@ footer.app-footer .heart { color: var(--rose); }
   #print-sheet .kv b { color: #33272b; }
   #print-sheet .kv span { white-space: pre-wrap; overflow-wrap: break-word; hyphens: none; }
   #print-sheet table { width: 100%; border-collapse: collapse; margin: 3pt 0 6pt; }
+  /* Repeat the header row (and any footer group) on every page a
+     table spans — stated explicitly; Chromium drops the repetition
+     in this layout if it is left to the UA default. */
+  #print-sheet thead { display: table-header-group; }
+  #print-sheet tfoot { display: table-footer-group; }
   #print-sheet th, #print-sheet td {
     border: 0.75pt solid #dcc3ca; padding: 3.2pt 5.5pt; text-align: left; vertical-align: top;
     overflow-wrap: break-word; hyphens: none;

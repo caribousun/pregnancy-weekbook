@@ -47,9 +47,13 @@
       container: 'list-appointments',
       emptyText: 'No appointments yet. Add the next visit so it is easy to find.',
       fields: [
-        { key: 'when', label: 'Date and time', type: 'text', placeholder: 'e.g. Tuesday, Jan 6 at 10:30 a.m.', full: false },
-        { key: 'what', label: 'Appointment', type: 'text', placeholder: 'e.g. Checkup with Dr. Lee', full: false },
-        { key: 'where', label: 'Where', type: 'text', placeholder: 'e.g. Valley Clinic, Suite 204', full: false },
+        /* All four fields are auto-growing textareas: single-line
+           inputs silently clipped long values mid-word ("Mid-
+           pregnancy ultrasound (sam…") — the caregiver round-1
+           lesson. Nothing in a row may truncate invisibly. */
+        { key: 'when', label: 'Date and time', type: 'textarea', rows: 1, placeholder: 'e.g. Tuesday, Jan 6 at 10:30 a.m.', full: false },
+        { key: 'what', label: 'Appointment', type: 'textarea', rows: 1, placeholder: 'e.g. Checkup with Dr. Lee', full: false },
+        { key: 'where', label: 'Where', type: 'textarea', rows: 1, placeholder: 'e.g. Valley Clinic, Suite 204', full: false },
         { key: 'notes', label: 'Notes', type: 'textarea', placeholder: 'e.g. Bring the questions list. Ask about the birth plan visit.', full: true }
       ]
     }
@@ -140,7 +144,9 @@
 
   function autoGrow(el) {
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight + 4, 320) + 'px';
+    /* +10 epsilon: scrollHeight excludes the border, and measuring
+       flush left the last line sitting half-cut at the field edge. */
+    el.style.height = Math.min(el.scrollHeight + 10, 320) + 'px';
   }
 
   /* ---------- dates and the current week ---------- */
@@ -225,7 +231,11 @@
       box.innerHTML = '<div class="home-empty"><p>Add your due date above (or the week you are in) and this page will greet you with your current week, every time you open the app.</p></div>';
       return;
     }
-    var pct = Math.max(0, Math.min(100, Math.round((st.week - 1) / 40 * 100)));
+    /* Progress is measured in DAYS, the same unit as the "days to
+       go" figure beside it: (280 - daysToGo) / 280. At 20w0d (140
+       days to go) that is exactly 50% — the old week-based formula
+       read 48% next to "140 days to go" and contradicted itself. */
+    var pct = Math.max(0, Math.min(100, Math.round((280 - st.daysToGo) / 280 * 100)));
     var out = '<div class="big-week"><div class="wk-num"><small>You are in</small>Week ' + st.week + '</div>' +
       '<p class="wk-sub">' + esc(trimesterOf(st.week)) +
       (st.daysToGo >= 0 ? ' &middot; ' + (st.approx ? 'about ' : '') + st.daysToGo + (st.daysToGo === 1 ? ' day' : ' days') + ' to go' : ' &middot; due date passed — any day now') +
@@ -401,7 +411,7 @@
         var span = document.createElement('span');
         span.textContent = f.label;
         var input;
-        if (f.type === 'textarea') { input = document.createElement('textarea'); input.className = 'autogrow'; input.rows = 2; }
+        if (f.type === 'textarea') { input = document.createElement('textarea'); input.className = 'autogrow'; input.rows = f.rows || 2; }
         else { input = document.createElement('input'); input.type = f.type; }
         input.value = row[f.key] || '';
         input.placeholder = f.placeholder || '';
@@ -435,7 +445,7 @@
       data[name].push(blankRow(name));
       renderList(name);
       save();
-      var last = document.getElementById(LIST_DEFS[name].container).querySelector('.row-item:last-child input');
+      var last = document.getElementById(LIST_DEFS[name].container).querySelector('.row-item:last-child input, .row-item:last-child textarea');
       if (last) last.focus();
     });
   });
