@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pregnancy Weekbook</title>
+<meta name="description" content="Your pregnancy, week by week: baby's growth, notes for you, checklists, appointments, and one clear summary page.">
+<meta name="theme-color" content="#a8435c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Inline SVG icon set (stroke style, currentColor) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-bloom" viewBox="0 0 48 48">
+      <path d="M24 34.8C19.8 30.7 13.9 25.8 13.9 20.2c0-3.6 2.8-6 5.9-6 2 0 3.8 1.1 4.2 2.9.4-1.8 2.2-2.9 4.2-2.9 3.1 0 5.9 2.4 5.9 6 0 5.6-5.9 10.5-10.1 14.6z" fill="currentColor" stroke="none"/>
+      <path d="M15.4 39.4Q24 43.6 32.6 39.4" fill="none" stroke="#d9a45b" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="24" cy="8.6" r="2.6" fill="#d9a45b" stroke="none"/>
+    </symbol>
+    <symbol id="i-sprout" viewBox="0 0 24 24">
+      <path d="M12 21v-8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M12 13C12 9.8 9.8 7.8 6.4 7.8c0 3.4 2.2 5.2 5.6 5.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M12 11c0-3 2-4.8 5.2-4.8 0 3.2-2 4.8-5.2 4.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M5 21h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24">
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+      <path d="M3.5 9.8h17M8 2.8V6M16 2.8V6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M7.5 13.4h3M13.5 13.4h3M7.5 16.8h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <rect x="3.5" y="3.5" width="17" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+      <path d="M8.2 12.4l2.5 2.5 5-5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-note" viewBox="0 0 24 24">
+      <path d="M6 3.5h9.5L19.5 7.5v13H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M15.3 3.6v4h4M9 12h6.5M9 15.5h6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+      <path d="M12 7.4V12l3.2 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24">
+      <path d="M12 3l7.5 2.8v5.4c0 4.6-3.1 7.9-7.5 9.8-4.4-1.9-7.5-5.2-7.5-9.8V5.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M8.8 11.8l2.2 2.2 4.2-4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      <path d="M12 8.6v6.8M8.6 12h6.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="app-header">
+  <svg class="mark" aria-hidden="true"><use href="#i-bloom"/></svg>
+  <h1>Pregnancy Weekbook</h1>
+  <p>Your pregnancy, week by week — what your baby is up to, and a calm place for everything else.</p>
+  <div class="rule"></div>
+</header>
+
+<nav class="jump-nav" aria-label="Jump to a section">
+  <a href="#sec-home">Your Week</a>
+  <a href="#sec-weeks">Browse Weeks</a>
+  <a href="#sec-checklists">Checklists</a>
+  <a href="#sec-appts">Appointments</a>
+  <a href="#sec-notes">My Notes</a>
+</nav>
+
+<main id="editor">
+
+  <section class="card" id="sec-home" aria-labelledby="h-home">
+    <div class="card-head">
+      <span class="icon-badge"><svg aria-hidden="true"><use href="#i-bloom"/></svg></span>
+      <h2 id="h-home">Your Week</h2>
+    </div>
+    <p class="hint">Tell the weekbook your due date, or the week you are in now — everything else lines up from there.</p>
+    <div class="grid-2">
+      <label class="field"><span>Due date</span>
+        <input type="date" id="in-duedate"></label>
+      <label class="field"><span>Or: I am in week</span>
+        <input type="number" id="in-knownweek" min="1" max="42" inputmode="numeric" placeholder="e.g. 18"></label>
+    </div>
+    <div id="home-view" class="home-view"></div>
+  </section>
+
+  <section class="card" id="sec-weeks" aria-labelledby="h-weeks">
+    <div class="card-head">
+      <span class="icon-badge"><svg aria-hidden="true"><use href="#i-sprout"/></svg></span>
+      <h2 id="h-weeks">Browse Weeks</h2>
+    </div>
+    <p class="hint">Every week from 1 to 40 — how big the baby is, what is developing, and a thought for you.</p>
+    <div class="week-nav">
+      <button type="button" class="btn-step" id="btn-prev-week">&larr; Prev</button>
+      <label class="week-pick"><span>Week</span>
+        <select id="sel-week"></select></label>
+      <button type="button" class="btn-step" id="btn-next-week">Next &rarr;</button>
+    </div>
+    <div id="week-view" class="week-view"></div>
+  </section>
+
+  <section class="card" id="sec-checklists" aria-labelledby="h-checklists">
+    <div class="card-head">
+      <span class="icon-badge"><svg aria-hidden="true"><use href="#i-check"/></svg></span>
+      <h2 id="h-checklists">Trimester Checklists</h2>
+    </div>
+    <p class="hint">Gentle organizing lists — check things off as you go, and add your own. Nothing here is a schedule; your care team sets the medical rhythm.</p>
+    <div id="checklists"></div>
+  </section>
+
+  <section class="card" id="sec-appts" aria-labelledby="h-appts">
+    <div class="card-head">
+      <span class="icon-badge"><svg aria-hidden="true"><use href="#i-calendar"/></svg></span>
+      <h2 id="h-appts">Appointments</h2>
+    </div>
+    <p class="hint">Visits, scans, and classes — all in one place.</p>
+    <div id="list-appointments"></div>
+    <button type="button" class="btn-add" data-add="appointments">+ Add an appointment</button>
+  </section>
+
+  <section class="card" id="sec-notes" aria-labelledby="h-notes">
+    <div class="card-head">
+      <span class="icon-badge"><svg aria-hidden="true"><use href="#i-note"/></svg></span>
+      <h2 id="h-notes">My Notes</h2>
+    </div>
+    <p class="hint">Your words, kept on your device.</p>
+    <label class="field"><span>Questions for my care team</span>
+      <textarea class="autogrow" data-bind="notes.questions" placeholder="Write each question as it occurs to you, so nothing is forgotten by appointment day."></textarea></label>
+    <label class="field"><span>Notes and memories</span>
+      <textarea class="autogrow" data-bind="notes.personal" style="min-height:120px" placeholder="First flutter, a name you love, how today felt — whatever you want to keep."></textarea></label>
+  </section>
+
+  <div class="actions">
+    <button type="button" class="btn-primary" id="btn-print">Print My Summary</button>
+    <div class="pair">
+      <button type="button" class="btn-ghost" id="btn-backup">Download backup</button>
+      <button type="button" class="btn-ghost" id="btn-restore">Restore from backup</button>
+    </div>
+    <p class="backup-note"><strong>Backup file</strong> — a small copy of everything in the app, for safekeeping or moving to a new phone. Keep it somewhere private; it holds your notes.</p>
+    <div class="pair">
+      <button type="button" class="btn-ghost" id="btn-sample">Load sample</button>
+      <button type="button" class="btn-danger-ghost" id="btn-clear">Clear everything</button>
+    </div>
+  </div>
+  <div id="save-warning" class="save-warning" role="alert" hidden>
+    <strong>Warning:</strong> your last change could not be saved on this device — its storage is full or unavailable. Download a backup now so your information is not lost when this page closes.
+  </div>
+  <p class="saved-note" id="saved-note" role="status">Saved on this device &#10003;</p>
+
+  <div class="privacy">
+    <svg aria-hidden="true"><use href="#i-shield"/></svg>
+    <div>
+      <strong>Your privacy is protected.</strong>
+      <p>Everything you type here is saved only on this device, in this browser. Nothing is sent anywhere, there are no accounts, and there is no tracking. This weekbook is an organizer: the week-by-week notes are general information, not medical advice — your own care team knows you and your baby.</p>
+    </div>
+  </div>
+</main>
+
+<footer class="app-footer">Pregnancy Weekbook <span class="heart">&#10084;</span> One week at a time.</footer>
+
+<input type="file" id="file-restore" accept=".json,application/json" hidden>
+
+<div id="print-sheet" aria-hidden="true"></div>
+
+<script src="weeks-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

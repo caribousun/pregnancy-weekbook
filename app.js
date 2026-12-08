@@ -1,0 +1,617 @@
+/* ============================================================
+   Pregnancy Weekbook — application logic
+   Plain script, no dependencies, no network calls.
+   All data lives in localStorage on this device only.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'pregnancy-weekbook-v1';
+
+  /* ---------- checklists ----------
+     Organizing items only — no visit schedules or medical tasks.
+     Ids are stable ('t1-0'...) so checkmarks survive edits. */
+  var CHECKLISTS = [
+    { id: 't1', title: 'First Trimester', span: 'Weeks 1–13', items: [
+      'Choose a care provider and book a first visit',
+      'Write down the date of your last period',
+      'Start a folder (paper or digital) for records and letters',
+      'Note insurance details and key phone numbers in one place',
+      'Start a running list of questions for your care team',
+      'Line up one person you can call for help or a ride',
+      'Stock easy snacks and a water bottle you actually like'
+    ]},
+    { id: 't2', title: 'Second Trimester', span: 'Weeks 14–27', items: [
+      'Ask your care team about the mid-pregnancy ultrasound',
+      'Start a list of names you love',
+      'Look into childbirth or newborn classes near you',
+      'Sketch a simple budget for baby basics',
+      'Decide where the baby will sleep',
+      'Write your support contacts on one page',
+      'Plan any leave paperwork and key dates'
+    ]},
+    { id: 't3', title: 'Third Trimester', span: 'Weeks 28–40', items: [
+      'Pack a hospital bag — yours and the baby\u2019s',
+      'Confirm the route and the backup ride to your birth place',
+      'Install the car seat and have it checked',
+      'Write down your birth preferences',
+      'Put a few easy meals in the freezer',
+      'Confirm who will help in the first days at home',
+      'Put important numbers somewhere easy to find',
+      'Wash a first set of baby clothes and blankets'
+    ]}
+  ];
+
+  var LIST_DEFS = {
+    appointments: {
+      container: 'list-appointments',
+      emptyText: 'No appointments yet. Add the next visit so it is easy to find.',
+      fields: [
+        { key: 'when', label: 'Date and time', type: 'text', placeholder: 'e.g. Tuesday, Jan 6 at 10:30 a.m.', full: false },
+        { key: 'what', label: 'Appointment', type: 'text', placeholder: 'e.g. Checkup with Dr. Lee', full: false },
+        { key: 'where', label: 'Where', type: 'text', placeholder: 'e.g. Valley Clinic, Suite 204', full: false },
+        { key: 'notes', label: 'Notes', type: 'textarea', placeholder: 'e.g. Bring the questions list. Ask about the birth plan visit.', full: true }
+      ]
+    }
+  };
+
+  function emptyData() {
+    return {
+      settings: { dueDate: '', knownWeek: '', knownWeekSet: '' },
+      checks: {},
+      customChecks: { t1: [], t2: [], t3: [] },
+      notes: { questions: '', personal: '' },
+      appointments: []
+    };
+  }
+
+  /* ---------- data hygiene ---------- */
+  function normalize(parsed) {
+    var base = emptyData();
+    if (!parsed || typeof parsed !== 'object') return base;
+    if (parsed.settings && typeof parsed.settings === 'object') {
+      ['dueDate', 'knownWeekSet'].forEach(function (k) {
+        if (typeof parsed.settings[k] === 'string') base.settings[k] = parsed.settings[k];
+      });
+      var kw = parsed.settings.knownWeek;
+      if (typeof kw === 'number' && isFinite(kw)) base.settings.knownWeek = String(Math.round(kw));
+      else if (typeof kw === 'string') base.settings.knownWeek = kw;
+    }
+    if (parsed.checks && typeof parsed.checks === 'object') {
+      Object.keys(parsed.checks).forEach(function (k) {
+        if (/^[a-z0-9-]+$/.test(k)) base.checks[k] = !!parsed.checks[k];
+      });
+    }
+    ['t1', 't2', 't3'].forEach(function (g) {
+      var arr = parsed.customChecks && parsed.customChecks[g];
+      if (Array.isArray(arr)) {
+        base.customChecks[g] = arr.filter(function (it) {
+          return it && typeof it.id === 'string' && typeof it.text === 'string';
+        }).map(function (it) { return { id: it.id, text: it.text }; });
+      }
+    });
+    if (parsed.notes && typeof parsed.notes === 'object') {
+      ['questions', 'personal'].forEach(function (k) {
+        if (typeof parsed.notes[k] === 'string') base.notes[k] = parsed.notes[k];
+      });
+    }
+    if (Array.isArray(parsed.appointments)) {
+      base.appointments = parsed.appointments.map(function (row) {
+        var clean = {};
+        LIST_DEFS.appointments.fields.forEach(function (f) {
+          clean[f.key] = row && typeof row[f.key] === 'string' ? row[f.key] : '';
+        });
+        return clean;
+      });
+    }
+    return base;
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return emptyData();
+      return normalize(JSON.parse(raw));
+    } catch (e) { return emptyData(); }
+  }
+
+  var data = load();
+  var savedTimer = null;
+
+  function save() {
+    var warn = document.getElementById('save-warning');
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      if (warn) warn.hidden = true;
+      var note = document.getElementById('saved-note');
+      note.classList.add('show');
+      clearTimeout(savedTimer);
+      savedTimer = setTimeout(function () { note.classList.remove('show'); }, 1800);
+    } catch (e) {
+      if (warn) warn.hidden = false;
+    }
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function autoGrow(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight + 4, 320) + 'px';
+  }
+
+  /* ---------- dates and the current week ---------- */
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function dayKey(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function parseDay(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+    if (!m) return null;
+    return new Date(+m[1], +m[2] - 1, +m[3]);
+  }
+  function todayStart() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
+
+  /* Returns { week, daysToGo } or null when neither a due date nor a
+     known week has been entered. Known weeks advance with time: the
+     week the user entered is anchored to the day they entered it. */
+  function currentStatus() {
+    var due = parseDay(data.settings.dueDate);
+    if (due) {
+      var daysToGo = Math.round((due - todayStart()) / 86400000);
+      /* Completed-weeks convention (the one trackers and midwives use):
+         at 20w0d-20w6d you are "20 weeks pregnant" — week 20. */
+      var week = Math.floor((280 - daysToGo) / 7);
+      return { week: Math.max(1, Math.min(42, week)), daysToGo: daysToGo };
+    }
+    var kw = parseInt(data.settings.knownWeek, 10);
+    var set = parseDay(data.settings.knownWeekSet);
+    if (kw >= 1 && kw <= 42 && set) {
+      var elapsed = Math.floor((todayStart() - set) / 604800000);
+      var w = Math.max(1, Math.min(42, kw + elapsed));
+      var conception = new Date(set); conception.setDate(conception.getDate() - (kw - 1) * 7);
+      var dueGuess = new Date(conception); dueGuess.setDate(dueGuess.getDate() + 280);
+      return { week: w, daysToGo: Math.round((dueGuess - todayStart()) / 86400000) };
+    }
+    return null;
+  }
+
+  function trimesterOf(week) {
+    if (week <= 13) return 'First trimester';
+    if (week <= 27) return 'Second trimester';
+    return 'Third trimester';
+  }
+
+  /* ---------- week detail rendering (shared: home + browse) ---------- */
+  function weekDetailHTML(week, isYours) {
+    var w = WEEKS[Math.min(40, Math.max(1, week))];
+    var shown = Math.min(40, Math.max(1, week));
+    var out = '<div class="week-detail">';
+    out += '<span class="size-chip">Size: about ' + esc(w.size.toLowerCase()) + '</span>';
+    if (isYours) out += '<span class="your-week-tag">Your week</span>';
+    out += '<h3>Baby this week</h3><p>' + esc(w.baby) + '</p>';
+    out += '<h3>For you</h3><p>' + esc(w.mom) + '</p>';
+    out += '<div class="reflect"><b>This week\u2019s reflection</b>' + esc(w.reflect) + '</div>';
+    out += '</div>';
+    return out;
+  }
+
+  /* ---------- home view ---------- */
+  var viewWeek = null; // browse state; defaults to current week once known
+
+  function renderHome() {
+    var box = document.getElementById('home-view');
+    var st = currentStatus();
+    if (!st) {
+      box.innerHTML = '<div class="home-empty"><p>Add your due date above (or the week you are in) and this page will greet you with your current week, every time you open the app.</p></div>';
+      return;
+    }
+    var pct = Math.max(0, Math.min(100, Math.round((st.week - 1) / 40 * 100)));
+    var out = '<div class="big-week"><div class="wk-num"><small>You are in</small>Week ' + st.week + '</div>' +
+      '<p class="wk-sub">' + esc(trimesterOf(st.week)) +
+      (st.daysToGo >= 0 ? ' &middot; ' + st.daysToGo + (st.daysToGo === 1 ? ' day' : ' days') + ' to go' : ' &middot; due date passed — any day now') +
+      '</p></div>';
+    out += '<div class="progress"><div style="width:' + pct + '%"></div></div>' +
+      '<p class="progress-cap">' + pct + '% of the way through 40 weeks</p>';
+    out += weekDetailHTML(Math.min(40, st.week), false);
+    box.innerHTML = out;
+  }
+
+  /* ---------- browse view ---------- */
+  var selWeek = document.getElementById('sel-week');
+  (function buildPicker() {
+    var opts = '';
+    for (var i = 1; i <= 40; i++) opts += '<option value="' + i + '">Week ' + i + '</option>';
+    selWeek.innerHTML = opts;
+  })();
+
+  function renderBrowse() {
+    var st = currentStatus();
+    if (viewWeek == null) viewWeek = st ? Math.min(40, st.week) : 1;
+    viewWeek = Math.max(1, Math.min(40, viewWeek));
+    selWeek.value = String(viewWeek);
+    document.getElementById('btn-prev-week').disabled = viewWeek <= 1;
+    document.getElementById('btn-next-week').disabled = viewWeek >= 40;
+    document.getElementById('week-view').innerHTML =
+      '<p class="progress-cap" style="text-align:left;margin:8px 0 0">' + esc(trimesterOf(viewWeek)) + '</p>' +
+      weekDetailHTML(viewWeek, !!(st && st.week === viewWeek));
+  }
+
+  selWeek.addEventListener('change', function () { viewWeek = parseInt(selWeek.value, 10); renderBrowse(); });
+  document.getElementById('btn-prev-week').addEventListener('click', function () { viewWeek--; renderBrowse(); });
+  document.getElementById('btn-next-week').addEventListener('click', function () { viewWeek++; renderBrowse(); });
+
+  /* ---------- settings inputs ---------- */
+  var inDue = document.getElementById('in-duedate');
+  var inKnown = document.getElementById('in-knownweek');
+  function syncSettingsInputs() {
+    inDue.value = data.settings.dueDate || '';
+    inKnown.value = data.settings.knownWeek || '';
+  }
+  inDue.addEventListener('change', function () {
+    data.settings.dueDate = inDue.value || '';
+    save(); viewWeek = null; renderHome(); renderBrowse();
+  });
+  inKnown.addEventListener('change', function () {
+    var v = parseInt(inKnown.value, 10);
+    if (v >= 1 && v <= 42) {
+      data.settings.knownWeek = String(v);
+      data.settings.knownWeekSet = dayKey(new Date());
+    } else {
+      data.settings.knownWeek = '';
+      data.settings.knownWeekSet = '';
+      inKnown.value = '';
+    }
+    save(); viewWeek = null; renderHome(); renderBrowse();
+  });
+
+  /* ---------- scalar notes ---------- */
+  function bindScalars() {
+    document.querySelectorAll('[data-bind]').forEach(function (input) {
+      var parts = input.getAttribute('data-bind').split('.');
+      input.value = data[parts[0]][parts[1]] || '';
+      if (input.dataset.bound) return;
+      input.dataset.bound = '1';
+      input.addEventListener('input', function () {
+        var p = input.getAttribute('data-bind').split('.');
+        data[p[0]][p[1]] = input.value;
+        save();
+        if (input.classList.contains('autogrow')) autoGrow(input);
+      });
+      if (input.classList.contains('autogrow')) setTimeout(function () { autoGrow(input); }, 0);
+    });
+  }
+
+  /* ---------- checklists ---------- */
+  var customSeq = 0;
+  function renderChecklists() {
+    var box = document.getElementById('checklists');
+    box.innerHTML = '';
+    CHECKLISTS.forEach(function (group) {
+      var wrap = document.createElement('div');
+      wrap.className = 'check-group';
+      var items = group.items.map(function (text, i) { return { id: group.id + '-' + i, text: text, custom: false }; })
+        .concat((data.customChecks[group.id] || []).map(function (it) { return { id: it.id, text: it.text, custom: true }; }));
+      var doneCount = items.filter(function (it) { return !!data.checks[it.id]; }).length;
+      var head = document.createElement('h3');
+      head.innerHTML = esc(group.title) + ' <span class="count">' + esc(group.span) + ' &middot; ' + doneCount + ' of ' + items.length + ' done</span>';
+      wrap.appendChild(head);
+      items.forEach(function (it) {
+        var label = document.createElement('label');
+        label.className = 'check-item' + (data.checks[it.id] ? ' done' : '');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!data.checks[it.id];
+        cb.addEventListener('change', function () {
+          data.checks[it.id] = cb.checked;
+          save(); renderChecklists();
+        });
+        var span = document.createElement('span');
+        span.textContent = it.text;
+        label.appendChild(cb);
+        label.appendChild(span);
+        if (it.custom) {
+          var rm = document.createElement('button');
+          rm.type = 'button';
+          rm.className = 'btn-mini-remove';
+          rm.textContent = 'Remove';
+          rm.addEventListener('click', function (e) {
+            e.preventDefault();
+            data.customChecks[group.id] = data.customChecks[group.id].filter(function (x) { return x.id !== it.id; });
+            delete data.checks[it.id];
+            save(); renderChecklists();
+          });
+          label.appendChild(rm);
+        }
+        wrap.appendChild(label);
+      });
+      var addRow = document.createElement('div');
+      addRow.className = 'check-add';
+      var inp = document.createElement('input');
+      inp.type = 'text';
+      inp.placeholder = 'Add your own item…';
+      inp.setAttribute('aria-label', 'Add your own item to ' + group.title);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Add';
+      function addItem() {
+        var text = inp.value.trim();
+        if (!text) return;
+        var id = 'c' + Date.now().toString(36) + (customSeq++);
+        data.customChecks[group.id].push({ id: id, text: text });
+        save(); renderChecklists();
+      }
+      btn.addEventListener('click', addItem);
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addItem(); } });
+      addRow.appendChild(inp);
+      addRow.appendChild(btn);
+      wrap.appendChild(addRow);
+      box.appendChild(wrap);
+    });
+  }
+
+  /* ---------- appointments (dynamic list, same pattern as caregiver app) ---------- */
+  function blankRow(name) {
+    var row = {};
+    LIST_DEFS[name].fields.forEach(function (f) { row[f.key] = ''; });
+    return row;
+  }
+  function renderList(name) {
+    var def = LIST_DEFS[name];
+    var container = document.getElementById(def.container);
+    container.innerHTML = '';
+    var rows = data[name];
+    if (!rows.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.innerHTML = '<svg aria-hidden="true"><use href="#i-plus"/></svg><p>' + esc(def.emptyText) + '</p>';
+      container.appendChild(empty);
+      return;
+    }
+    rows.forEach(function (row, idx) {
+      var wrap = document.createElement('div');
+      wrap.className = 'row-item';
+      var grid = document.createElement('div');
+      grid.className = 'grid';
+      def.fields.forEach(function (f) {
+        var label = document.createElement('label');
+        label.className = 'field' + (f.full ? ' full' : '');
+        var span = document.createElement('span');
+        span.textContent = f.label;
+        var input;
+        if (f.type === 'textarea') { input = document.createElement('textarea'); input.className = 'autogrow'; input.rows = 2; }
+        else { input = document.createElement('input'); input.type = f.type; }
+        input.value = row[f.key] || '';
+        input.placeholder = f.placeholder || '';
+        input.setAttribute('aria-label', f.label);
+        input.addEventListener('input', function () {
+          row[f.key] = input.value;
+          save();
+          if (f.type === 'textarea') autoGrow(input);
+        });
+        label.appendChild(span);
+        label.appendChild(input);
+        grid.appendChild(label);
+        if (f.type === 'textarea') setTimeout(function () { autoGrow(input); }, 0);
+      });
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn-remove';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', function () {
+        wrap.classList.add('leaving');
+        setTimeout(function () { data[name].splice(idx, 1); renderList(name); save(); }, 200);
+      });
+      wrap.appendChild(grid);
+      wrap.appendChild(remove);
+      container.appendChild(wrap);
+    });
+  }
+  document.querySelectorAll('[data-add]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var name = btn.getAttribute('data-add');
+      data[name].push(blankRow(name));
+      renderList(name);
+      save();
+      var last = document.getElementById(LIST_DEFS[name].container).querySelector('.row-item:last-child input');
+      if (last) last.focus();
+    });
+  });
+
+  /* ---------- nonempty guard ----------
+     Same lesson as the caregiver app: a record counts as NONEMPTY if
+     anything at all has been entered — a due date, one checked box,
+     one appointment, one line of notes. Loading the sample over a
+     nonempty record always asks first. */
+  function recordHasContent(d) {
+    if (d.settings && (d.settings.dueDate || d.settings.knownWeek)) return true;
+    if (d.notes && ((d.notes.questions || '').trim() || (d.notes.personal || '').trim())) return true;
+    if (Object.keys(d.checks || {}).some(function (k) { return d.checks[k]; })) return true;
+    var cg = d.customChecks || {};
+    if (['t1', 't2', 't3'].some(function (g) { return (cg[g] || []).length > 0; })) return true;
+    var rows = d.appointments || [];
+    for (var i = 0; i < rows.length; i++) {
+      var keys = Object.keys(rows[i]);
+      for (var j = 0; j < keys.length; j++) {
+        if (typeof rows[i][keys[j]] === 'string' && rows[i][keys[j]].trim() !== '') return true;
+      }
+    }
+    return false;
+  }
+
+  function renderAll() {
+    syncSettingsInputs();
+    bindScalars();
+    renderHome();
+    renderBrowse();
+    renderChecklists();
+    renderList('appointments');
+    buildPrintSheet();
+  }
+
+  /* ---------- sample / clear ---------- */
+  function sampleData() {
+    var due = new Date(); due.setDate(due.getDate() + 140); // lands in week 20
+    var d = emptyData();
+    d.settings.dueDate = dayKey(due);
+    d.checks = { 't1-0': true, 't1-1': true, 't1-3': true, 't2-1': true };
+    d.notes.questions = 'Can we go over the birth preferences at the next visit?\nWhat should I pack for the hospital?';
+    d.notes.personal = 'Felt the first clear kick on the couch last night — like a little goldfish turning over. (Sample note)';
+    d.appointments = [
+      { when: 'Tuesday at 10:30 a.m.', what: 'Mid-pregnancy ultrasound (sample)', where: 'Valley Clinic, Imaging, 2nd floor', notes: 'Bring the questions list.' },
+      { when: 'Next Friday at 9:00 a.m.', what: 'Checkup with Dr. Lee (sample)', where: 'Valley Clinic, Suite 204', notes: '' }
+    ];
+    return d;
+  }
+
+  document.getElementById('btn-sample').addEventListener('click', function () {
+    if (recordHasContent(data) && !window.confirm('Load the sample? It will replace everything currently in the app, including your due date, checklists, appointments, and notes.')) return;
+    data = normalize(sampleData());
+    viewWeek = null;
+    renderAll();
+    save();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  document.getElementById('btn-clear').addEventListener('click', function () {
+    if (!window.confirm('Clear everything? This removes all saved information from this device and cannot be undone.')) return;
+    data = emptyData();
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    viewWeek = null;
+    renderAll();
+    save();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  /* ---------- backup / restore ---------- */
+  document.getElementById('btn-backup').addEventListener('click', function () {
+    var payload = { app: 'pregnancy-weekbook', version: 1, exported: new Date().toISOString(), data: data };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'pregnancy-weekbook-backup-' + dayKey(new Date()) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  });
+
+  var fileInput = document.getElementById('file-restore');
+  document.getElementById('btn-restore').addEventListener('click', function () { fileInput.click(); });
+  fileInput.addEventListener('change', function () {
+    var file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    file.text().then(function (text) {
+      var parsed;
+      try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
+      var candidate = parsed && parsed.data ? parsed.data : parsed;
+      if (!candidate || typeof candidate !== 'object' || typeof candidate.settings !== 'object' || candidate.settings === null) {
+        window.alert('That file does not look like a Pregnancy Weekbook backup. Nothing was changed.');
+        return;
+      }
+      var when = 'an unknown date';
+      if (parsed.exported) {
+        var d = new Date(parsed.exported);
+        if (!isNaN(d.getTime())) when = d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+      }
+      if (!window.confirm('Restore the backup from ' + when + '? This replaces EVERYTHING currently in the app — the record you have now will be gone.')) return;
+      data = normalize(candidate);
+      viewWeek = null;
+      renderAll();
+      save();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }).catch(function () {
+      window.alert('That file could not be read. Nothing was changed.');
+    });
+  });
+
+  /* ---------- print summary ---------- */
+  var PS_MARK =
+    '<svg class="ps-mark" viewBox="0 0 48 48" aria-hidden="true">' +
+    '<path d="M24 34.8C19.8 30.7 13.9 25.8 13.9 20.2c0-3.6 2.8-6 5.9-6 2 0 3.8 1.1 4.2 2.9.4-1.8 2.2-2.9 4.2-2.9 3.1 0 5.9 2.4 5.9 6 0 5.6-5.9 10.5-10.1 14.6z" fill="#a8435c"/>' +
+    '<path d="M15.4 39.4Q24 43.6 32.6 39.4" fill="none" stroke="#d9a45b" stroke-width="2.4" stroke-linecap="round"/>' +
+    '<circle cx="24" cy="8.6" r="2.6" fill="#d9a45b"/></svg>';
+
+  function kv(label, value) {
+    if (!value) return '';
+    return '<div class="kv"><b>' + esc(label) + '</b><span>' + esc(value) + '</span></div>';
+  }
+  function table(headers, rows) {
+    if (!rows.length) return '';
+    var out = '<table><thead><tr>';
+    headers.forEach(function (h) { out += '<th>' + esc(h) + '</th>'; });
+    out += '</tr></thead><tbody>';
+    rows.forEach(function (cells) {
+      out += '<tr>';
+      cells.forEach(function (c) { out += '<td>' + esc(c || '') + '</td>'; });
+      out += '</tr>';
+    });
+    return out + '</tbody></table>';
+  }
+  function psSec(title, inner, cls) {
+    return '<section class="ps-sec' + (cls ? ' ' + cls : '') + '"><h2>' + esc(title) + '</h2>' + inner + '</section>';
+  }
+
+  function sheetHTML() {
+    var st = currentStatus();
+    var updated = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    var due = parseDay(data.settings.dueDate);
+    var out = '<div class="ps-head"><div class="ps-brand">' + PS_MARK + '<div><h1>Pregnancy Weekbook</h1>' +
+      '<p class="ps-meta">My pregnancy summary &middot; Printed ' + esc(updated) + '</p></div></div>' +
+      '<div class="for">' + (due ? 'Due date<b>' + esc(due.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })) + '</b>' : '') + '</div></div>' +
+      '<div class="ps-goldrule"></div>';
+
+    if (st) {
+      var w = WEEKS[Math.min(40, st.week)];
+      var inner = '<p class="bigline">Week ' + st.week + ' of 40 &middot; ' + esc(trimesterOf(st.week)) +
+        (st.daysToGo >= 0 ? ' &middot; ' + st.daysToGo + ' days to go' : '') + '</p>';
+      inner += kv('Baby\u2019s size', 'About ' + w.size.toLowerCase());
+      inner += kv('Baby', w.baby);
+      inner += kv('For you', w.mom);
+      out += psSec('Where I Am', inner);
+    } else {
+      out += psSec('Where I Am', '<p class="empty">No due date or current week recorded yet.</p>');
+    }
+
+    var appts = data.appointments.length
+      ? table(['When', 'Appointment', 'Where', 'Notes'], data.appointments.map(function (x) { return [x.when, x.what, x.where, x.notes]; }))
+      : '<p class="empty">No appointments recorded.</p>';
+    out += psSec('Appointments', appts, 'flow');
+
+    var prog = CHECKLISTS.map(function (group) {
+      var total = group.items.length + (data.customChecks[group.id] || []).length;
+      var done = group.items.filter(function (_, i) { return data.checks[group.id + '-' + i]; }).length +
+        (data.customChecks[group.id] || []).filter(function (it) { return data.checks[it.id]; }).length;
+      return kv(group.title, done + ' of ' + total + ' done');
+    }).join('');
+    out += psSec('Checklist Progress', prog);
+
+    if ((data.notes.questions || '').trim()) {
+      out += psSec('Questions for My Care Team', '<p>' + esc(data.notes.questions) + '</p>');
+    }
+    out += '<div class="ps-foot"><span class="ps-foot-brand">' + PS_MARK + 'Pregnancy Weekbook</span>' +
+      '<span>Printed ' + esc(updated) + ' &middot; An organizer — not medical advice.</span></div>';
+    return out;
+  }
+
+  function buildPrintSheet() {
+    document.getElementById('print-sheet').innerHTML = sheetHTML();
+  }
+  document.getElementById('btn-print').addEventListener('click', function () {
+    buildPrintSheet();
+    window.print();
+  });
+  window.addEventListener('beforeprint', buildPrintSheet);
+
+  /* ---------- init ---------- */
+  renderAll();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () { /* offline support unavailable; app still runs */ });
+    });
+  }
+})();
