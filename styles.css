@@ -74,6 +74,16 @@ header.app-header .rule {
   width: 76px; height: 3px; border-radius: 3px;
   background: var(--gold); margin: 14px auto 0; opacity: 0.95;
 }
+/* Small phones (Newton F1): compact the brand header so the first
+   action — the due-date input — sits fully inside the first
+   viewport instead of peeking at the fold. */
+@media (max-width: 360px) {
+  header.app-header { padding: 20px 14px 16px; }
+  header.app-header .mark { width: 42px; height: 42px; margin-bottom: 6px; }
+  header.app-header h1 { font-size: 1.55rem; margin-bottom: 4px; }
+  header.app-header p { font-size: 0.94rem; }
+  header.app-header .rule { margin-top: 10px; }
+}
 
 /* ---------- Jump nav ---------- */
 .jump-nav {
@@ -89,6 +99,8 @@ header.app-header .rule {
 .jump-nav::-webkit-scrollbar { display: none; }
 .jump-nav a {
   flex: 0 0 auto;
+  display: inline-flex; align-items: center;
+  min-height: 44px;
   color: var(--rose-deep); text-decoration: none;
   font-size: 0.86rem; font-weight: 650;
   padding: 7px 13px; border-radius: 999px;
@@ -258,7 +270,7 @@ input:focus, textarea:focus, select:focus {
 .check-item.done span { color: var(--ink-soft); text-decoration: line-through; }
 .check-item .btn-mini-remove {
   background: var(--warn-soft); color: var(--warn); font-weight: 650;
-  min-height: 34px; padding: 4px 11px; border-radius: 9px; font-size: 0.84rem;
+  min-height: 44px; padding: 4px 11px; border-radius: 9px; font-size: 0.84rem;
 }
 .check-add { display: flex; gap: 9px; margin: 6px 0 4px; }
 .check-add input { flex: 1; }

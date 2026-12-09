@@ -7,7 +7,7 @@
    ever consults this app's own cache, never the origin-wide cache
    storage. */
 const CACHE_PREFIX = 'pregnancy-weekbook-';
-const CACHE = 'pregnancy-weekbook-v4';
+const CACHE = 'pregnancy-weekbook-v5';
 const SHELL = [
   './',
   './index.html',
